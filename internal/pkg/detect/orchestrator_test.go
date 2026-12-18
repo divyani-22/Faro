@@ -5,6 +5,7 @@ import (
 	"math/rand"
 	"strings"
 	"testing"
+	"time"
 
 	"faro/internal/pkg/types"
 )
@@ -97,5 +98,45 @@ func TestMedicationPairs(t *testing.T) {
 		if (len(got) > 0) != tc.match {
 			t.Errorf("%q vs %q (patient %q): got %v, want match %t", tc.a, tc.b, tc.patientB, got, tc.match)
 		}
+	}
+}
+
+func TestOrchestratorZeroWorkersAndNilGuards(t *testing.T) {
+	records := []types.Record{
+		{ID: "1", Attributes: map[string]string{"name": "Aspirin 81mg"}},
+		{ID: "2", Attributes: map[string]string{"name": "Aspirin 81mg"}},
+		{ID: "3", Attributes: map[string]string{"name": "Metformin 500mg"}},
+		{ID: "4", Attributes: map[string]string{"name": "Lisinopril 10mg"}},
+		{ID: "5", Attributes: map[string]string{"name": "Atorvastatin 20mg"}},
+		{ID: "6", Attributes: map[string]string{"name": "Ibuprofen 400mg"}},
+	}
+
+	// NumWorkers <= 0 must not deadlock and must still detect duplicates.
+	done := make(chan []types.SimilarityResult, 1)
+	go func() {
+		done <- NewOrchestrator(Levenshtein{}, NewClinicalNormalizer(), 0).Run(records)
+	}()
+	select {
+	case got := <-done:
+		if len(got) != 1 || got[0].RecordA != "1" || got[0].RecordB != "2" {
+			t.Fatalf("NumWorkers=0 got %+v, want match between 1 and 2", got)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Orchestrator.Run deadlocked with NumWorkers=0")
+	}
+
+	// Nil receiver, nil Measure, nil Normalizer, and <2 records must not panic.
+	var nilOrch *Orchestrator
+	if got := nilOrch.Run(records); len(got) != 0 {
+		t.Fatalf("nil Orchestrator.Run got %d results, want 0", len(got))
+	}
+	if got := NewOrchestrator(nil, NewClinicalNormalizer(), 2).Run(records); len(got) != 0 {
+		t.Fatalf("nil Measure Run got %d results, want 0", len(got))
+	}
+	if got := NewOrchestrator(Levenshtein{}, nil, 2).Run(records[:2]); len(got) != 1 {
+		t.Fatalf("nil Normalizer Run got %d results, want 1", len(got))
+	}
+	if got := NewOrchestrator(Levenshtein{}, NewClinicalNormalizer(), 2).Run(records[:1]); len(got) != 0 {
+		t.Fatalf("single-record Run got %d results, want 0", len(got))
 	}
 }

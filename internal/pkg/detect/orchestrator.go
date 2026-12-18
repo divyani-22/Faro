@@ -28,6 +28,15 @@ func NewOrchestrator(measure SimilarityMeasure, norm Normalizer, workers int) *O
 
 // Run executes the detection process in parallel.
 func (o *Orchestrator) Run(records []types.Record) []types.SimilarityResult {
+	if o == nil || o.Measure == nil || len(records) < 2 {
+		return nil
+	}
+
+	workers := o.NumWorkers
+	if workers <= 0 {
+		workers = 1
+	}
+
 	// Normalize each record once instead of once per pair.
 	prepared := make([]PreparedRecord, len(records))
 	for i, r := range records {
@@ -39,7 +48,7 @@ func (o *Orchestrator) Run(records []types.Record) []types.SimilarityResult {
 	var wg sync.WaitGroup
 
 	// Start workers
-	for w := 1; w <= o.NumWorkers; w++ {
+	for w := 1; w <= workers; w++ {
 		wg.Add(1)
 		go o.worker(records, prepared, jobs, results, &wg)
 	}
